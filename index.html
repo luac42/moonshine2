@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Say it</title>
+  <style>
+    :root {
+      --bg: #101114;
+      --ink: #f4f1ea;
+      --muted: #a39e94;
+      --line: rgba(244, 241, 234, 0.14);
+      --accent: #ffb703;
+      --tint: transparent;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background:
+        radial-gradient(900px 520px at 50% 18%, var(--tint), transparent 62%),
+        radial-gradient(700px 420px at 80% 100%, rgba(255, 183, 3, 0.08), transparent 50%),
+        var(--bg);
+      overflow: hidden;
+    }
+    #rain {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      overflow: hidden;
+    }
+    .pop {
+      position: absolute;
+      line-height: 1;
+      user-select: none;
+      animation: rise linear forwards;
+      will-change: transform, opacity;
+    }
+    @keyframes rise {
+      0% { transform: translateY(18px) scale(0.15) rotate(var(--rot)); opacity: 0; }
+      12% { transform: translateY(0) scale(1.2) rotate(0deg); opacity: 1; }
+      100% { transform: translateY(calc(-1 * var(--fly))) scale(0.85) rotate(calc(var(--rot) * -1)); opacity: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .pop { animation: fade 0.8s linear forwards; }
+      @keyframes fade {
+        0% { opacity: 0; transform: scale(0.4); }
+        20% { opacity: 1; transform: scale(1); }
+        100% { opacity: 0; }
+      }
+    }
+    main {
+      position: relative;
+      z-index: 1;
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 8vh 1.25rem 1.5rem;
+    }
+    h1 {
+      margin: 0;
+      font-weight: 650;
+      letter-spacing: -0.04em;
+      font-size: clamp(2.4rem, 7vw, 5.2rem);
+    }
+    .hint {
+      margin: 0.4rem 0 0;
+      color: var(--muted);
+      font-size: 1.05rem;
+    }
+    #live {
+      margin: 8vh 0 0;
+      min-height: 3.2rem;
+      max-width: 40rem;
+      text-align: center;
+      font-size: clamp(1.4rem, 3vw, 2rem);
+      font-weight: 600;
+      letter-spacing: -0.03em;
+    }
+    #live:empty::before {
+      content: "your words show up here";
+      color: var(--muted);
+      font-weight: 450;
+    }
+    .bar {
+      width: min(22rem, 80vw);
+      height: 6px;
+      margin-top: 1.5rem;
+      border-radius: 99px;
+      background: rgba(244, 241, 234, 0.1);
+      overflow: hidden;
+      display: none;
+    }
+    .bar.on { display: block; }
+    .bar > span {
+      display: block;
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      border-radius: inherit;
+    }
+    .controls {
+      margin-top: 1.75rem;
+      display: flex;
+      gap: 0.6rem;
+      align-items: center;
+    }
+    button {
+      font: inherit;
+      color: #1a1406;
+      background: var(--accent);
+      border: 0;
+      border-radius: 999px;
+      padding: 0.72rem 1.25rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button.ghost {
+      color: var(--ink);
+      background: transparent;
+      border: 1px solid var(--line);
+      font-weight: 600;
+    }
+    button:disabled { opacity: 0.45; cursor: default; }
+    #status {
+      margin: 0.9rem 0 0;
+      color: var(--muted);
+      font-size: 0.92rem;
+      text-align: center;
+      max-width: 36rem;
+    }
+    .chips {
+      margin-top: auto;
+      padding-top: 2rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      justify-content: center;
+      max-width: 52rem;
+    }
+    .chips button {
+      background: rgba(244, 241, 234, 0.06);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      font-weight: 550;
+      padding: 0.4rem 0.7rem;
+      font-size: 0.92rem;
+    }
+    .chips button:hover { background: rgba(244, 241, 234, 0.12); }
+  </style>
+</head>
+<body>
+  <div id="rain" aria-hidden="true"></div>
+  <main>
+    <h1 id="title">Say a feeling</h1>
+    <p class="hint">happy, sad, love, party, fire, wow…</p>
+    <p id="live" aria-live="polite"></p>
+    <div class="bar" id="bar"><span id="barFill"></span></div>
+    <div class="controls">
+      <button id="listen" type="button">Listen</button>
+      <button id="stop" class="ghost" type="button" disabled>Stop</button>
+    </div>
+    <p id="status">Speech stays on this computer. The model downloads once, then the mic never leaves the browser.</p>
+    <div class="chips" id="chips"></div>
+  </main>
+  <script type="module">
+    import { MicTranscriber, ModelArch } from "https://cdn.jsdelivr.net/npm/@moonshine-ai/moonshine-wasm@0.1.6/dist/index.js";
+
+    const MOODS = [
+      { id: "happy", label: "happy", tint: "rgba(255, 196, 61, 0.45)", words: ["happy", "happiness", "joy", "joyful", "excited", "yay"], emoji: ["😄", "😊", "😁", "✨", "🌟"] },
+      { id: "sad", label: "sad", tint: "rgba(96, 140, 190, 0.45)", words: ["sad", "sadness", "unhappy", "depressed"], emoji: ["😢", "😭", "😔", "💔"] },
+      { id: "angry", label: "angry", tint: "rgba(220, 70, 50, 0.4)", words: ["angry", "mad", "furious", "rage"], emoji: ["😠", "😡", "🤬", "💢"] },
+      { id: "love", label: "love", tint: "rgba(230, 70, 110, 0.4)", words: ["love", "lovely", "loving", "heart"], emoji: ["❤️", "😍", "💕", "💖", "💗"] },
+      { id: "laugh", label: "laugh", tint: "rgba(255, 180, 40, 0.4)", words: ["laugh", "laughing", "lol", "haha", "funny"], emoji: ["😂", "🤣", "😆"] },
+      { id: "cry", label: "cry", tint: "rgba(90, 140, 200, 0.4)", words: ["cry", "crying", "tears"], emoji: ["😭", "😢", "💧"] },
+      { id: "party", label: "party", tint: "rgba(170, 80, 220, 0.4)", words: ["party", "celebrate", "celebration"], emoji: ["🥳", "🎉", "🎊", "🎈", "🍾"] },
+      { id: "cool", label: "cool", tint: "rgba(70, 180, 200, 0.35)", words: ["cool", "awesome"], emoji: ["😎", "🆒", "❄️"] },
+      { id: "sleepy", label: "sleepy", tint: "rgba(90, 90, 160, 0.4)", words: ["sleepy", "tired", "sleep"], emoji: ["😴", "💤", "🛌"] },
+      { id: "wow", label: "wow", tint: "rgba(255, 210, 80, 0.4)", words: ["wow", "whoa", "amazing", "incredible"], emoji: ["😮", "🤯", "⭐", "✨"] },
+      { id: "fire", label: "fire", tint: "rgba(240, 90, 30, 0.4)", words: ["fire", "lit", "flame"], emoji: ["🔥", "💥", "🧨"] },
+      { id: "scared", label: "scared", tint: "rgba(80, 60, 120, 0.5)", words: ["scared", "afraid", "spooky", "ghost"], emoji: ["😱", "👻", "😨"] },
+      { id: "pizza", label: "pizza", tint: "rgba(200, 90, 40, 0.35)", words: ["pizza", "hungry", "food"], emoji: ["🍕", "🍔", "🌮", "🍟"] },
+      { id: "cat", label: "cat", tint: "rgba(230, 160, 80, 0.3)", words: ["cat", "kitty"], emoji: ["🐱", "😺", "🐈"] },
+      { id: "dog", label: "dog", tint: "rgba(180, 130, 70, 0.3)", words: ["dog", "puppy"], emoji: ["🐶", "🐕"] },
+      { id: "kiss", label: "kiss", tint: "rgba(230, 80, 120, 0.35)", words: ["kiss"], emoji: ["😘", "💋"] },
+      { id: "rocket", label: "rocket", tint: "rgba(70, 130, 220, 0.35)", words: ["rocket", "launch"], emoji: ["🚀", "✨"] },
+      { id: "music", label: "music", tint: "rgba(120, 80, 200, 0.35)", words: ["music", "song"], emoji: ["🎵", "🎶", "🎧"] },
+      { id: "dance", label: "dance", tint: "rgba(220, 70, 140, 0.35)", words: ["dance", "dancing"], emoji: ["💃", "🕺", "🎶"] },
+      { id: "money", label: "money", tint: "rgba(70, 170, 90, 0.35)", words: ["money", "cash", "rich"], emoji: ["💰", "💵", "🤑"] },
+      { id: "clap", label: "clap", tint: "rgba(255, 190, 70, 0.35)", words: ["clap", "clapping"], emoji: ["👏", "🙌"] },
+      { id: "sun", label: "sun", tint: "rgba(255, 190, 40, 0.4)", words: ["sun", "sunny"], emoji: ["☀️", "🌞"] },
+      { id: "rain", label: "rain", tint: "rgba(80, 120, 170, 0.4)", words: ["rain", "rainy"], emoji: ["🌧️", "☔", "💧"] },
+      { id: "cake", label: "cake", tint: "rgba(230, 120, 160, 0.35)", words: ["cake", "birthday"], emoji: ["🎂", "🍰", "🎈"] },
+      { id: "hello", label: "hello", tint: "rgba(255, 200, 80, 0.3)", words: ["hello", "hey"], emoji: ["👋", "😄"] },
+      { id: "bye", label: "bye", tint: "rgba(160, 160, 180, 0.3)", words: ["bye", "goodbye"], emoji: ["👋", "💨"] }
+    ];
+
+    const rain = document.getElementById("rain");
+    const live = document.getElementById("live");
+    const statusEl = document.getElementById("status");
+    const listenBtn = document.getElementById("listen");
+    const stopBtn = document.getElementById("stop");
+    const bar = document.getElementById("bar");
+    const barFill = document.getElementById("barFill");
+    const chips = document.getElementById("chips");
+    const title = document.getElementById("title");
+
+    const nextOk = Object.create(null);
+    const MAX_POPS = 140;
+    let mic = null;
+    let starting = false;
+
+    function hasWord(text, words) {
+      const padded = " " + text.toLowerCase().replace(/'/g, "").replace(/[^a-z0-9]+/g, " ") + " ";
+      return words.some((word) => padded.includes(" " + word + " "));
+    }
+
+    function spawn(mood) {
+      while (rain.childElementCount >= MAX_POPS) rain.firstChild.remove();
+      const el = document.createElement("span");
+      el.className = "pop";
+      el.textContent = mood.emoji[(Math.random() * mood.emoji.length) | 0];
+      const size = 1.6 + Math.random() * 3.4;
+      el.style.left = Math.random() * 92 + "vw";
+      el.style.top = 58 + Math.random() * 38 + "vh";
+      el.style.fontSize = size + "rem";
+      el.style.setProperty("--rot", (Math.random() * 50 - 25).toFixed(1) + "deg");
+      el.style.setProperty("--fly", 42 + Math.random() * 48 + "vh");
+      el.style.animationDuration = (1.15 + Math.random() * 1.15).toFixed(2) + "s";
+      el.addEventListener("animationend", () => el.remove());
+      rain.appendChild(el);
+    }
+
+    function burst(mood) {
+      document.documentElement.style.setProperty("--tint", mood.tint);
+      title.textContent = mood.label;
+      const count = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 8 : 42;
+      for (let i = 0; i < count; i++) {
+        const delay = i * 28 + Math.random() * 40;
+        setTimeout(() => spawn(mood), delay);
+      }
+    }
+
+    function consider(text) {
+      if (!text) return;
+      const now = performance.now();
+      for (const mood of MOODS) {
+        if (!hasWord(text, mood.words)) continue;
+        if (now < (nextOk[mood.id] || 0)) continue;
+        nextOk[mood.id] = now + 1300;
+        burst(mood);
+      }
+    }
+
+    for (const mood of MOODS) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = mood.emoji[0] + " " + mood.label;
+      button.addEventListener("click", () => {
+        nextOk[mood.id] = 0;
+        burst(mood);
+        live.textContent = mood.label;
+      });
+      chips.appendChild(button);
+    }
+
+    function setStatus(text) {
+      statusEl.textContent = text;
+    }
+
+    listenBtn.addEventListener("click", async () => {
+      if (starting || (mic && mic.isRunning)) return;
+      if (!crossOriginIsolated) {
+        setStatus("This page has to be opened through moonshine/serve.ps1. Opening the file directly blocks the speech engine.");
+        return;
+      }
+      starting = true;
+      listenBtn.disabled = true;
+      bar.classList.add("on");
+      barFill.style.width = "4%";
+      setStatus("Loading the speech model…");
+      try {
+        if (!mic) {
+          const words = [...new Set(MOODS.flatMap((mood) => mood.words))];
+          mic = new MicTranscriber()
+            .language("en")
+            .modelArch(ModelArch.TinyStreaming)
+            .onProgress((fraction, file, progress) => {
+              const known = progress && progress.total;
+              const pct = known ? Math.max(4, Math.round(fraction * 100)) : 0;
+              if (known) barFill.style.width = pct + "%";
+              setStatus(known ? "Downloading model " + pct + "%" : "Downloading " + file + "…");
+            })
+            .onText((text) => {
+              live.textContent = text;
+              consider(text);
+            })
+            .onLine((line) => {
+              live.textContent = line.text;
+              consider(line.text);
+            })
+            .onError((error) => {
+              setStatus(error && error.message ? error.message : "The microphone stopped.");
+            });
+          await mic.load();
+          try { mic.setKeyterms(words); } catch (_) { /* biasing is optional */ }
+        }
+        barFill.style.width = "100%";
+        setStatus("Allow the microphone if the browser asks.");
+        await mic.start();
+        try { mic.setKeyterms([...new Set(MOODS.flatMap((mood) => mood.words))]); } catch (_) {}
+        bar.classList.remove("on");
+        stopBtn.disabled = false;
+        setStatus("Listening. Say happy, sad, love, party…");
+      } catch (error) {
+        bar.classList.remove("on");
+        listenBtn.disabled = false;
+        setStatus(error && error.message ? error.message : "Could not start listening.");
+      } finally {
+        starting = false;
+      }
+    });
+
+    stopBtn.addEventListener("click", async () => {
+      stopBtn.disabled = true;
+      try {
+        if (mic && mic.isRunning) await mic.stop();
+      } catch (error) {
+        setStatus(error && error.message ? error.message : "Could not stop.");
+      }
+      listenBtn.disabled = false;
+      setStatus("Stopped. Press Listen to start again.");
+      title.textContent = "Say a feeling";
+    });
+
+    if (location.protocol === "file:") {
+      setStatus("Open this page with moonshine/serve.ps1. A file:// page cannot run the speech engine.");
+      listenBtn.disabled = true;
+    } else if (!crossOriginIsolated) {
+      setStatus("The server did not send the isolation headers this speech engine needs. Use moonshine/serve.ps1.");
+    }
+  </script>
+</body>
+</html>
