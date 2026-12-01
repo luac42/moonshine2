@@ -4,6 +4,14 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Say it</title>
+  <script>
+    window.coi = {
+      coepCredentialless: () => false,
+      coepDegrade: () => false,
+      quiet: true
+    };
+  </script>
+  <script src="coi-serviceworker.js"></script>
   <style>
     :root {
       --bg: #101114;
@@ -164,11 +172,16 @@
       <button id="listen" type="button">Listen</button>
       <button id="stop" class="ghost" type="button" disabled>Stop</button>
     </div>
-    <p id="status">Speech stays on this computer. The model downloads once, then the mic never leaves the browser.</p>
+    <p id="status">Speech stays in this browser. The model downloads once from Moonshine’s CDN.</p>
     <div class="chips" id="chips"></div>
   </main>
   <script type="module">
-    import { MicTranscriber, ModelArch } from "https://cdn.jsdelivr.net/npm/@moonshine-ai/moonshine-wasm@0.1.6/dist/index.js";
+    const MOONSHINE_URL = "https://cdn.jsdelivr.net/npm/@moonshine-ai/moonshine-wasm@0.1.6/dist/index.js";
+    let moonshinePromise = null;
+    function loadMoonshine() {
+      if (!moonshinePromise) moonshinePromise = import(MOONSHINE_URL);
+      return moonshinePromise;
+    }
 
     const MOODS = [
       { id: "happy", label: "happy", tint: "rgba(255, 196, 61, 0.45)", words: ["happy", "happiness", "joy", "joyful", "excited", "yay"], emoji: ["😄", "😊", "😁", "✨", "🌟"] },
@@ -274,8 +287,12 @@
 
     listenBtn.addEventListener("click", async () => {
       if (starting || (mic && mic.isRunning)) return;
+      if (!window.isSecureContext) {
+        setStatus("Open the https link for this folder, such as GitHub Pages. A file opened from disk cannot start the microphone engine.");
+        return;
+      }
       if (!crossOriginIsolated) {
-        setStatus("This page has to be opened through moonshine/serve.ps1. Opening the file directly blocks the speech engine.");
+        setStatus("Preparing the microphone. This page refreshes once, then press Listen again.");
         return;
       }
       starting = true;
@@ -284,6 +301,7 @@
       barFill.style.width = "4%";
       setStatus("Loading the speech model…");
       try {
+        const { MicTranscriber, ModelArch } = await loadMoonshine();
         if (!mic) {
           const words = [...new Set(MOODS.flatMap((mood) => mood.words))];
           mic = new MicTranscriber()
@@ -337,11 +355,10 @@
       title.textContent = "Say a feeling";
     });
 
-    if (location.protocol === "file:") {
-      setStatus("Open this page with moonshine/serve.ps1. A file:// page cannot run the speech engine.");
-      listenBtn.disabled = true;
+    if (!window.isSecureContext) {
+      setStatus("Open the https link for this folder, such as GitHub Pages. A file opened from disk cannot start the microphone engine.");
     } else if (!crossOriginIsolated) {
-      setStatus("The server did not send the isolation headers this speech engine needs. Use moonshine/serve.ps1.");
+      setStatus("Preparing the microphone. The page refreshes once, then press Listen.");
     }
   </script>
 </body>
